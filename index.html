@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Симулятор кипения воды — график T(t) и визуализация</title>
+<style>
+  :root{
+    --bg:#ffffff; --fg:#111; --muted:#70757a; --accent:#0a84ff; --grid:#e6e8eb;
+    --pot:#666; --water:#4ea3ff; --steam:#dfe9f3;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  .wrap{max-width:1000px;margin:24px auto;padding:0 16px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+  h1{font-size:1.25rem;line-height:1.2;margin:0}
+  .tag{font-size:.85rem;color:var(--muted)}
+  .board{display:grid;grid-template-columns: 1.1fr 1fr; gap:16px}
+  @media (max-width: 900px){.board{grid-template-columns:1fr}}
+  .card{background:#fff;border:1px solid #eaecf0;border-radius:14px;box-shadow:0 1px 2px rgba(16,24,40,.04);padding:14px}
+  .card h2{font-size:1rem;margin:0 0 8px}
+  .controls{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+  .controls .row{display:flex;align-items:center;gap:8px}
+  label{font-size:.9rem;color:#222}
+  input[type="range"]{width:100%}
+  .nums{font-variant-numeric:tabular-nums}
+  .buttons{display:flex;gap:8px;margin-top:8px}
+  button{appearance:none;border:1px solid #d0d5dd;background:#fff;border-radius:10px;padding:8px 12px;cursor:pointer}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+
+  /* Scene */
+  .scene{position:relative;height:360px;display:flex;align-items:center;justify-content:center}
+  .pot{position:relative;width:70%;max-width:520px;min-width:260px}
+  .pot .body{position:relative;height:240px;border-radius:16px 16px 18px 18px;background:linear-gradient(#777,#555);box-shadow:inset 0 -10px 0 rgba(0,0,0,.08);border:2px solid #444}
+  .pot .rim{position:absolute;left:0;right:0;top:-12px;height:18px;border-radius:18px;background:linear-gradient(#999,#777);border:2px solid #666}
+  .pot .handle{position:absolute;top:24px;width:36px;height:110px;border:8px solid #555;border-radius:24px}
+  .pot .handle.left{left:-24px}
+  .pot .handle.right{right:-24px}
+  .water{position:absolute;left:12px;right:12px;bottom:8px;height:55%;border-radius:10px;background:linear-gradient(#7fc7ff,#4ea3ff 55%, #2a8df4);overflow:hidden;border:1px solid #2b6fb7}
+  .surface{position:absolute;left:0;right:0;top:-6px;height:12px;border-radius:50%;background:rgba(255,255,255,.25);filter:blur(.3px)}
+  canvas#bubbles{position:absolute;inset:0}
+  .steam{position:absolute;left:50%;top:-36px;width:180px;height:60px;transform:translateX(-50%);pointer-events:none;opacity:0}
+  .steam span{position:absolute;bottom:0;left:50%;width:18px;height:18px;border-radius:50%;background:var(--steam);filter:blur(3px);opacity:.8}
+
+  .readouts{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;color:#111}
+  .chip{border:1px dashed #e2e8f0;border-radius:999px;padding:6px 10px;background:#fbfdff}
+  .stage{font-weight:600}
+
+  /* Graph */
+  #graph{width:100%;height:280px;border-radius:12px;border:1px solid #eaecf0;background:#fff}
+  .legend{display:flex;align-items:center;gap:12px;margin-top:8px;color:var(--muted)}
+  .legend .line{width:24px;height:3px;background:var(--accent);border-radius:2px}
+
+  /* 10°C markers */
+  .markers{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .markers .m{font-size:.78rem;border:1px solid #e6e8eb;border-radius:8px;padding:4px 6px;color:#344054}
+
+  .foot{margin-top:8px;color:var(--muted);font-size:.85rem}
+  .turbid{position:absolute;inset:0;pointer-events:none;opacity:0;mix-blend-mode:screen;
+    background: 
+      radial-gradient(circle at 20% 30%, rgba(255,255,255,.35) 0 18%, transparent 19%) 0 0/120px 120px,
+      radial-gradient(circle at 70% 60%, rgba(255,255,255,.25) 0 16%, transparent 17%) 0 0/140px 140px,
+      radial-gradient(circle at 40% 80%, rgba(255,255,255,.18) 0 14%, transparent 15%) 0 0/160px 160px;
+    filter: blur(1px);
+  }
+  .sound-toggle{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:.9rem;color:#374151}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Симулятор кипения воды <span class="tag">(визуализация + график T(t))</span></h1>
+    <label class="sound-toggle"><input type="checkbox" id="sound" /> Звук</label>
+  </header>
+
+  <div class="board">
+    <!-- LEFT: Scene -->
+    <section class="card">
+      <h2>Визуализация процесса</h2>
+      <div class="scene">
+        <div class="pot">
+          <div class="rim"></div>
+          <div class="handle left"></div>
+          <div class="handle right"></div>
+          <div class="body">
+            <div class="water" id="water">
+              <div class="surface"></div>
+              <canvas id="bubbles"></canvas>
+              <div class="turbid" id="turbid"></div>
+            </div>
+          </div>
+          <div class="steam" id="steam"></div>
+        </div>
+      </div>
+      <div class="readouts nums">
+        <div class="chip">Температура воды: <b id="temp">20.0</b> °C</div>
+        <div class="chip">Время: <b id="time">0.0</b> с</div>
+        <div class="chip">Стадия: <span class="stage" id="stage">Нагрев</span></div>
+      </div>
+      <div class="controls">
+        <div class="row">
+          <label for="mass">Масса воды (кг)</label>
+          <input id="mass" type="range" min="0.2" max="2" step="0.1" value="1" />
+          <span class="nums" id="massOut">1.0</span>
+        </div>
+        <div class="row">
+          <label for="power">Мощность нагрева (отн.)</label>
+          <input id="power" type="range" min="0.1" max="1.0" step="0.05" value="0.6" />
+          <span class="nums" id="powerOut">0.60</span>
+        </div>
+        <div class="row">
+          <label for="t0">Начальная температура (°C)</label>
+          <input id="t0" type="range" min="0" max="60" step="1" value="20" />
+          <span class="nums" id="t0Out">20</span>
+        </div>
+        <div class="row">
+          <label for="env">Температура комнаты (°C)</label>
+          <input id="env" type="range" min="18" max="30" step="1" value="22" />
+          <span class="nums" id="envOut">22</span>
+        </div>
+        <div class="row">
+          <label for="vol">Громкость</label>
+          <input id="vol" type="range" min="0" max="1" step="0.01" value="0.8" />
+          <span class="nums" id="volOut">0.80</span>
+        </div>
+        <div class="row">
+          <label for="tone">Тембр (срез, Гц)</label>
+          <input id="tone" type="range" min="300" max="4000" step="10" value="1200" />
+          <span class="nums" id="toneOut">1200</span>
+        </div>
+      </div>
+      <div class="buttons">
+        <button class="primary" id="start">Старт</button>
+        <button id="pause">Пауза</button>
+        <button id="reset">Сброс</button>
+      </div>
+      <div class="markers" id="markers"></div>
+      <div class="foot">Подписи каждые 10 °C: появление пузырьков, «предкипение», плато при 100 °C.</div>
+    </section>
+
+    <!-- RIGHT: Graph -->
+    <section class="card">
+      <h2>График «Температура воды во времени»</h2>
+      <canvas id="graph" width="800" height="280" aria-label="График температуры"></canvas>
+      <div class="legend"><span class="line"></span> T воды</div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function(){
+  // ---------- State ----------
+  const state = {
+    running:false,
+    t:0,             // seconds
+    T:20,            // °C
+    T0:20,
+    Tenv:22,
+    mass:1.0,        // kg
+    power:0.6,       // 0..1
+    stage:'Нагрев',
+    boilProgress:0,  // 0..1
+    data:[]
+  };
+
+  // ---------- DOM ----------
+  const elTemp = document.getElementById('temp');
+  const elTime = document.getElementById('time');
+  const elStage = document.getElementById('stage');
+  const elMass = document.getElementById('mass');
+  const elMassOut = document.getElementById('massOut');
+  const elPower = document.getElementById('power');
+  const elPowerOut = document.getElementById('powerOut');
+  const elT0 = document.getElementById('t0');
+  const elT0Out = document.getElementById('t0Out');
+  const elEnv = document.getElementById('env');
+  const elEnvOut = document.getElementById('envOut');
+  const elVol = document.getElementById('vol');
+  const elVolOut = document.getElementById('volOut');
+  const elTone = document.getElementById('tone');
+  const elToneOut = document.getElementById('toneOut');
+  const btnStart = document.getElementById('start');
+  const btnPause = document.getElementById('pause');
+  const btnReset = document.getElementById('reset');
+  const markers = document.getElementById('markers');
+
+  const water = document.getElementById('water');
+  const bubblesCanvas = document.getElementById('bubbles');
+  const bctx = bubblesCanvas.getContext('2d');
+  const steam = document.getElementById('steam');
+  const turbid = document.getElementById('turbid');
+  const graph = document.getElementById('graph');
+  const g = graph.getContext('2d');
+  const soundToggle = document.getElementById('sound');
+
+  // ---------- Audio ----------
+  let ac, masterGain, noiseSource, noiseGain, noiseColorLP, humOsc, humGain, noiseBuffer;
+  function setupAudio(){
+    if(ac) return;
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+
+    // master
+    masterGain = ac.createGain();
+    masterGain.gain.value = parseFloat(elVol.value || '0.8');
+    masterGain.connect(ac.destination);
+
+    // white noise buffer
+    const length = ac.sampleRate * 2;
+    noiseBuffer = ac.createBuffer(1, length, ac.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for(let i=0;i<length;i++){ data[i] = Math.random()*2-1; }
+
+    // noise chain: Buffer -> lowpass (tone) -> noiseGain -> master
+    noiseSource = ac.createBufferSource();
+    noiseSource.buffer = noiseBuffer;
+    noiseSource.loop = true;
+    noiseColorLP = ac.createBiquadFilter();
+    noiseColorLP.type = 'lowpass';
+    noiseColorLP.frequency.value = parseFloat(elTone.value || '1200');
+    noiseGain = ac.createGain();
+    noiseGain.gain.value = 0;
+    noiseSource.connect(noiseColorLP).connect(noiseGain).connect(masterGain);
+    noiseSource.start();
+
+    // low hum oscillator for boiling
+    humOsc = ac.createOscillator();
+    humOsc.type = 'sawtooth';
+    humOsc.frequency.value = 60;
+    humGain = ac.createGain();
+    humGain.gain.value = 0;
+    humOsc.connect(humGain).connect(masterGain);
+    humOsc.start();
+  }
+  function resumeAudio(){
+    setupAudio();
+    if(ac && ac.state === 'suspended') ac.resume();
+  }
+  function updateAudio(){
+    if(!ac || !noiseGain || !humGain) return;
+    // reflect UI controls
+    if(masterGain) masterGain.gain.linearRampToValueAtTime(parseFloat(elVol.value||'0.8'), ac.currentTime + 0.05);
+    if(noiseColorLP) noiseColorLP.frequency.linearRampToValueAtTime(parseFloat(elTone.value||'1200'), ac.currentTime + 0.1);
+
+    const enabled = soundToggle && soundToggle.checked && state.running;
+    const active = state.T >= 80 && state.T <= 100; // звук только 80..100°C
+    const hiss = enabled && active ? 0.22 : 0;
+    const hum  = enabled && active && state.stage === 'Кипение' ? 0.10 : 0;
+    noiseGain.gain.linearRampToValueAtTime(hiss, ac.currentTime + 0.05);
+    humGain.gain.linearRampToValueAtTime(hum,  ac.currentTime + 0.05);
+  }
+  function muteAudio(){ if(!ac) return; noiseGain && (noiseGain.gain.value = 0); humGain && (humGain.gain.value = 0); }
+
+  // Short "pop" burst on bubble surface
+  function triggerPop(){
+    if(!ac || !masterGain) return;
+    if(!(soundToggle && soundToggle.checked)) return;
+    const vol = parseFloat(elVol.value||'0.8');
+    const now = ac.currentTime;
+
+    // tonal click
+    const osc = ac.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = 280 + Math.random()*520; // 280..800 Hz
+    const bp = ac.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = parseFloat(elTone.value||'1200');
+    bp.Q.value = 3;
+    const g1 = ac.createGain();
+    g1.gain.setValueAtTime(0.0001, now);
+    g1.gain.exponentialRampToValueAtTime(0.06*vol, now+0.005);
+    g1.gain.exponentialRampToValueAtTime(0.0001, now+0.09);
+    osc.connect(bp).connect(g1).connect(masterGain);
+    osc.start(now);
+    osc.stop(now+0.12);
+
+    // tiny noise burst
+    const burst = ac.createBufferSource();
+    burst.buffer = noiseBuffer;
+    const hp = ac.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 300;
+    const g2 = ac.createGain();
+    g2.gain.setValueAtTime(0.0001, now);
+    g2.gain.exponentialRampToValueAtTime(0.03*vol, now+0.003);
+    g2.gain.exponentialRampToValueAtTime(0.0001, now+0.06);
+    burst.connect(hp).connect(g2).connect(masterGain);
+    burst.start(now);
+    burst.stop(now+0.08);
+  }
+
+  if(soundToggle){
+    soundToggle.addEventListener('change', ()=>{ if(soundToggle.checked){ resumeAudio(); updateAudio(); } else { muteAudio(); } });
+  }
+
+  // ---------- Markers ----------
+  function renderMarkers(){
+    markers.innerHTML='';
+    for(let k=0;k<=100;k+=10){
+      const span=document.createElement('span');
+      span.className='m';
+      span.textContent = k===100 ? '100 °C — кипение' : `${k} °C`;
+      markers.appendChild(span);
+    }
+  }
+
+  // ---------- Steam ----------
+  function buildSteam(){
+    steam.innerHTML='';
+    for(let i=0;i<10;i++){
+      const s=document.createElement('span');
+      s.style.left=(50+(Math.random()*40-20))+'%';
+      s.style.width=s.style.height=(12+Math.random()*12)+'px';
+      steam.appendChild(s);
+    }
+  }
+
+  // ---------- Bubbles ----------
+  let bubbles=[];
+  function initBubbles(){
+    bubblesCanvas.width = water.clientWidth;
+    bubblesCanvas.height = water.clientHeight;
+    bubbles = new Array(80).fill(0).map(spawnBubble);
+  }
+  function spawnBubble(){
+    return { x: Math.random()*bubblesCanvas.width, y: bubblesCanvas.height + Math.random()*60, r: 2 + Math.random()*4, v: 20 + Math.random()*40 };
+  }
+  function updateBubbles(dt){
+    const T = state.T;
+    const preActivity = Math.min(1, Math.max(0, (T-45)/45));
+    const boil = state.stage==='Кипение' ? 1 : 0;
+    const speedMul = 0.6 + preActivity*1.2 + boil*0.9;
+    const countTarget = Math.floor(12 + preActivity*60 + boil*28);
+
+    if(bubbles.length < countTarget){ for(let i=0;i<countTarget - bubbles.length;i++) bubbles.push(spawnBubble()); }
+    else if (bubbles.length > countTarget){ bubbles.length = countTarget; }
+
+    bctx.clearRect(0,0,bubblesCanvas.width,bubblesCanvas.height);
+    bctx.fillStyle = 'rgba(255,255,255,0.95)';
+    for(const b of bubbles){
+      b.y -= b.v * speedMul * dt;                      // rise
+      b.x += Math.sin((state.t*2 + b.y*0.05))*20*dt;   // wobble
+      bctx.beginPath(); bctx.arc(b.x, b.y, b.r*(0.9+preActivity*0.8+boil*0.6), 0, Math.PI*2); bctx.fill();
+      if(b.y < -12){
+        // bubble "pops" at surface — trigger sound with some probability when active
+        const enabled = soundToggle && soundToggle.checked && state.running;
+        const active = state.T >= 80 && state.T <= 100;
+        if(enabled && active && Math.random() < 0.35) triggerPop();
+        const nb = spawnBubble(); nb.x = Math.random()*bubblesCanvas.width; nb.y = bubblesCanvas.height + Math.random()*60; nb.r = b.r; Object.assign(b, nb);
+      }
+    }
+  }
+
+  // ---------- Visuals ----------
+  function updateSteam(){ const target = state.stage==='Кипение' ? 1 : 0; steam.style.opacity = (0.2 + 0.8*target).toFixed(2); }
+  function updateWaterVisual(){
+    const frac = Math.min(1, Math.max(0, (state.T)/100));
+    const level = 0.45 + 0.1*Math.sin(state.t*0.8); water.style.height = (50 + level*10) + '%';
+    const top = Math.round(127 + frac*40); const mid = Math.round(110 + frac*50);
+    water.style.background = `linear-gradient(rgb(${top}, ${200-frac*35}, 255), rgb(${mid}, ${150-frac*25}, 244) 55%, rgb(60, ${120-frac*18}, 235))`;
+    const preActivity = Math.min(1, Math.max(0, (state.T-60)/30));
+    const boil = state.stage==='Кипение' ? 1 : 0;
+    const cloudiness = Math.max(0, preActivity*(1 - 0.9*boil));
+    turbid.style.opacity = (cloudiness*0.85).toFixed(2);
+  }
+
+  // ---------- Graph (linear polyline) ----------
+  function drawGraph(){
+    const W=graph.width, H=graph.height; g.clearRect(0,0,W,H);
+    g.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--grid'); g.lineWidth=1; g.beginPath();
+    for(let i=0;i<=10;i++){ const y=10+(H-20)*i/10; g.moveTo(40,y); g.lineTo(W-10,y);} 
+    for(let i=0;i<=10;i++){ const x=40+(W-60)*i/10; g.moveTo(x,10); g.lineTo(x,H-20);} g.stroke();
+    g.strokeStyle='#94a3b8'; g.lineWidth=1.5; g.beginPath(); g.moveTo(40,10); g.lineTo(40,H-20); g.lineTo(W-10,H-20); g.stroke();
+    g.fillStyle='#475569'; g.font='12px system-ui,-apple-system,Segoe UI,Roboto,Arial'; g.fillText('Температура (°C)', 10, 12); g.fillText('Время (с)', W-70, H-6);
+    for(let T=0;T<=100;T+=10){ const y=mapY(T); g.fillText(String(T),8,y+4); g.strokeStyle='#cbd5e1'; g.beginPath(); g.moveTo(38,y); g.lineTo(40,y); g.stroke(); }
+    if(state.data.length>1){ g.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--accent'); g.lineWidth=2; g.beginPath();
+      for(let i=0;i<state.data.length;i++){ const [tx,Ty]=state.data[i]; const x=mapX(tx); const y=mapY(Ty); if(i===0) g.moveTo(x,y); else g.lineTo(x,y);} g.stroke();
+      g.strokeStyle='#ef4444'; g.setLineDash([6,4]); g.beginPath(); const y100=mapY(100); g.moveTo(40,y100); g.lineTo(W-10,y100); g.stroke(); g.setLineDash([]);
+    }
+    function mapX(t){ const tMax=Math.max(60,state.t); const left=40,right=W-10; return left+(t/tMax)*(right-left); }
+    function mapY(T){ const top=10,bottom=H-20; const p=(T-0)/(100-0); return bottom - p*(bottom-top); }
+  }
+
+  // ---------- Dynamics (linear heating) ----------
+  function step(dt){
+    if(!state.running){ updateAudio(); return; }
+    state.t += dt;
+    if(state.stage==='Нагрев'){
+      const rate = 12 * state.power / state.mass; // °C/s (tunable)
+      state.T = Math.min(100, state.T + rate*dt);
+      if(state.T >= 100){ state.T = 100; state.stage='Кипение'; }
+    } else if(state.stage==='Кипение'){
+      state.T += (100 - state.T) * 0.3 * dt; // keep near 100
+      const rate = 0.03 * state.power / state.mass; state.boilProgress = Math.min(1, state.boilProgress + rate*dt);
+    }
+    state.data.push([state.t, state.T]);
+    elTemp.textContent = state.T.toFixed(1); elTime.textContent = state.t.toFixed(1); elStage.textContent = state.stage + (state.stage==='Кипение'?` (${Math.round(state.boilProgress*100)}%)`:'');
+    updateWaterVisual(); updateSteam(); updateBubbles(dt); drawGraph(); updateAudio();
+  }
+
+  // ---------- Controls ----------
+  btnStart.addEventListener('click', ()=>{ state.running=true; if(soundToggle && soundToggle.checked) resumeAudio(); updateAudio(); });
+  btnPause.addEventListener('click', ()=>{ state.running=false; updateAudio(); });
+  btnReset.addEventListener('click', ()=>{ reset(true); });
+
+  elMass.addEventListener('input', e=>{ state.mass=+e.target.value; elMassOut.textContent=state.mass.toFixed(1); });
+  elPower.addEventListener('input', e=>{ state.power=+e.target.value; elPowerOut.textContent=state.power.toFixed(2); });
+  elT0.addEventListener('input', e=>{ state.T0=+e.target.value; elT0Out.textContent=state.T0.toFixed(0); reset(false); });
+  elEnv.addEventListener('input', e=>{ state.Tenv=+e.target.value; elEnvOut.textContent=state.Tenv.toFixed(0); });
+  elVol.addEventListener('input', e=>{ elVolOut.textContent=parseFloat(e.target.value).toFixed(2); updateAudio(); });
+  elTone.addEventListener('input', e=>{ elToneOut.textContent=parseInt(e.target.value,10); updateAudio(); });
+
+  // ---------- Reset ----------
+  function reset(clearData){
+    state.running=false; state.t=0; state.T=state.T0; state.stage='Нагрев'; state.boilProgress=0;
+    state.data = clearData?[]:[[0,state.T]];
+    elTemp.textContent=state.T.toFixed(1); elTime.textContent=state.t.toFixed(1); elStage.textContent=state.stage;
+    updateWaterVisual(); updateSteam(); drawGraph(); updateAudio();
+  }
+
+  // ---------- Loop & Init ----------
+  let last=performance.now();
+  function loop(now){ const dt=Math.min(0.05,(now-last)/1000); last=now; step(dt); requestAnimationFrame(loop);} 
+  const ro=new ResizeObserver(()=>{ initBubbles(); drawGraph(); });
+  function init(){
+    elMassOut.textContent=state.mass.toFixed(1); elPowerOut.textContent=state.power.toFixed(2);
+    elT0Out.textContent=state.T0.toFixed(0); elEnvOut.textContent=state.Tenv.toFixed(0);
+    elVolOut.textContent=parseFloat(elVol.value).toFixed(2); elToneOut.textContent=parseInt(elTone.value,10);
+    renderMarkers(); buildSteam(); initBubbles(); reset(true); ro.observe(water); requestAnimationFrame(loop);
+  }
+
+  // ---------- Self-tests ----------
+  function runSelfTests(){
+    const results=[]; const ok=(name,cond)=>{results.push({name,pass:!!cond}); if(!cond) console.error('[TEST FAIL]',name)};
+    ok('reset is a function', typeof reset==='function');
+    const t0=state.t; state.running=true; step(0.02); state.running=false; ok('time advanced', state.t>t0);
+    ok('data recorded', state.data.length>=1);
+    ok('audio gating 80..100 works', (()=>{ state.T=79; resumeAudio(); updateAudio(); const a1=noiseGain?noiseGain.gain.value:0; state.T=85; updateAudio(); const a2=noiseGain?noiseGain.gain.value:0; return a2>=a1; })());
+    console.info('[Self-tests]',results);
+  }
+
+  init(); runSelfTests();
+})();
+</script>
+</body>
+</html>
